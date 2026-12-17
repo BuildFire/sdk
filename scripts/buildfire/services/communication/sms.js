@@ -7,23 +7,19 @@ if (typeof (buildfire.services.communication) == 'undefined') buildfire.services
 if (typeof (buildfire.services.communication.sms) == 'undefined') buildfire.services.communication.sms = {};
 
 /**
- * Sends the SMS set up in a sendAutomatedSms action item through the app's own Twilio account; credentials never reach
- * the plugin or the app. The app owner sets the SMS up (numbers, message, default country) in the action builder, e.g.
- * from the plugin's control with buildfire.actionItems.showDialog, which signs it on save. The plugin passes the saved
- * action item as is: the server checks its signature and sends only what was signed, so the SMS can't be changed in
- * the app. buildfire.actionItems.execute(actionItem) sends it the same way. Each number gets its own SMS.
+ * Sends an SMS created in the control with create() through the app's own Twilio account; credentials never reach the
+ * plugin or the app. The plugin saves the SMS create() returned and passes it here as is: the server checks its
+ * signature and sends only what was signed, so the SMS can't be changed in the app. An SMS action made in the action
+ * builder holds one too, and buildfire.actionItems.execute(actionItem) sends it. Each number gets its own SMS.
  * Recipients must also be allowed by the app's recipient policy, like email's: by default the user's own verified
  * number, the app's registered users' verified numbers and the owner's whitelisted numbers. The owner can also allow
  * unregistered numbers, or only the user's own number.
  * @param {Object} options
- * @param {Object} options.actionItem - the saved sendAutomatedSms action item, with its signature: { action, to, text, defaultCountry, signature }
- *   to: recipient numbers, E.164 (+14155552671) or local with defaultCountry, up to 50; text: up to 4 SMS segments (612
- *   characters, or 268 with characters outside GSM-7, e.g. emoji); defaultCountry: ISO code (e.g. "US") for numbers
- *   without a "+country code"
+ * @param {Object} options.sms - the SMS create() returned, as saved
  */
 /**
  * @callback cb
- * @param {Object} error - { code, message, serviceMessage, hint }; signatureRequired / invalidSignature when the action item wasn't saved in the action builder or was changed; serviceMessage is Twilio's own reason when Twilio refused or failed the SMS.
+ * @param {Object} error - { code, message, serviceMessage, hint }; signatureRequired / invalidSignature when the SMS wasn't created with create() or was changed; serviceMessage is Twilio's own reason when Twilio refused or failed the SMS.
  *   recipientNotAllowed and invalidRecipient also have notAllowed and invalid, a send where every number failed has failed.
  *   Twilio refusals: invalidMobile, smsNotSupported, blocked, unsubscribed (the number replied STOP), limitReached (the app's
  *   Twilio account limit), forbidden (refused for another reason, e.g. the sender setup or a trial account; see serviceMessage;
@@ -37,6 +33,32 @@ if (typeof (buildfire.services.communication.sms) == 'undefined') buildfire.serv
 buildfire.services.communication.sms.send = function (options, cb) {
 	var packetId = null;
 	var command = 'communication.sms.send';
+
+	var packet = new Packet(packetId, command, options);
+	buildfire._sendPacket(packet, cb);
+};
+
+/**
+ * Control only. Creates an SMS for send(): checks it and signs it with the app's key. Runs as the app's owner, signed in
+ * to the control panel; the app (widget) can't create one. Only the fields in signedFields are signed: the server sends
+ * those and ignores every other field, and changing a signed field makes the send fail with invalidSignature.
+ * Save the returned SMS as is, then pass it to send() from the widget.
+ * @param {Object} options
+ * @param {string[]} options.to - recipient numbers, E.164 (+14155552671) or local with defaultCountry, up to 50
+ * @param {string} options.text - up to 4 SMS segments (612 characters, or 268 with characters outside GSM-7, e.g. emoji)
+ * @param {string} [options.defaultCountry] - ISO code (e.g. "US") for numbers without a "+country code"
+ * @param {string[]} [options.signedFields] - the fields to sign; must include to and text. Default: all of the fields above.
+ */
+/**
+ * @callback cb
+ * @param {Object} error - { code, message }; invalidRecipient (no "to" number), invalidRequest (signedFields isn't a list
+ *   of field names or leaves out to or text, or there's no text), invalidContent, contentTooLarge, tooManyRecipients,
+ *   appNotFound, serviceError
+ * @param {Object} sms - the SMS to save and pass to send(): { type: 'sms', ...the fields, signature: { value, keyVersion, fields, signedOn } }
+ */
+buildfire.services.communication.sms.create = function (options, cb) {
+	var packetId = null;
+	var command = 'communication.sms.create';
 
 	var packet = new Packet(packetId, command, options);
 	buildfire._sendPacket(packet, cb);
